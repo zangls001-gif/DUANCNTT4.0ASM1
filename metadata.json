@@ -1,0 +1,6 @@
+{
+  "name": "NoteFlow — Quản lý ghi chú cá nhân",
+  "description": "Ứng dụng quản lý ghi chú cá nhân thông minh với khả năng phân loại, tìm kiếm, sao lưu JSON và hỗ trợ phân tích bằng Gemini AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
