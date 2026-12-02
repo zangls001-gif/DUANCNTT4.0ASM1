@@ -14,6 +14,7 @@ interface TopBarProps {
   onCreateNote: () => void;
   onOpenLogin: () => void;
   onOpenRegister: () => void;
+  onOpenSettings: () => void;
   onLogout: () => void;
 }
 
@@ -30,6 +31,7 @@ export function TopBar({
   onCreateNote,
   onOpenLogin,
   onOpenRegister,
+  onOpenSettings,
   onLogout,
 }: TopBarProps) {
   return (
@@ -106,13 +108,15 @@ export function TopBar({
           <span className="px-2 text-xs text-slate-400 whitespace-nowrap">Đang tải...</span>
         ) : authUser ? (
           <div className="flex items-center gap-2">
-            <span
-              title={authUser.email}
-              className="hidden items-center gap-1.5 text-sm font-medium text-slate-700 sm:inline-flex max-w-[140px]"
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title={`Mở cài đặt tài khoản (${authUser.email})`}
+              className="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 sm:inline-flex max-w-[160px]"
             >
               <User className="h-4 w-4 shrink-0 text-blue-600" aria-hidden="true" />
               <span className="truncate">{authUser.name}</span>
-            </span>
+            </button>
             <button
               type="button"
               onClick={onLogout}

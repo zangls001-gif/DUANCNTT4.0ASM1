@@ -130,8 +130,8 @@ export function AuthModal({
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-500">
               {isRegister
-                ? 'Tạo tài khoản để lưu ghi chú, vùng và quy tắc hashtag riêng của bạn lâu dài.'
-                : 'Đăng nhập để khôi phục toàn bộ ghi chú và vùng làm việc đã lưu của bạn.'}
+                ? 'Đăng ký để vào thẳng tài khoản, lưu dữ liệu lâu dài và tự động giữ đăng nhập khi tải lại trang.'
+                : 'Đăng nhập để vào thẳng tài khoản của bạn và giữ phiên đăng nhập cho các lần truy cập sau.'}
             </p>
           </div>
           <button

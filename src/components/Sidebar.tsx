@@ -4,6 +4,7 @@ import {
   FolderOpen,
   LayoutDashboard,
   Pin,
+  Settings,
   Sparkles,
   Star,
   Trash2,
@@ -49,6 +50,7 @@ export function Sidebar({
     { id: 'archive', label: 'Lưu trữ', icon: Archive, count: counts.archive },
     { id: 'trash', label: 'Thùng rác', icon: Trash2, count: counts.trash },
     { id: 'ai', label: 'Trợ lý AI', icon: Sparkles },
+    { id: 'settings', label: 'Setting', icon: Settings },
   ];
 
   const handleSelectNav = (id: NavSection, category = 'all') => {

@@ -28,6 +28,7 @@ export type NavSection =
   | 'archive'
   | 'trash'
   | 'ai'
+  | 'settings'
   | 'editor';
 
 export type SortOption = 'updated-desc' | 'created-desc' | 'created-asc' | 'title-asc' | 'category-asc';
@@ -93,4 +94,6 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  createdAt?: string;
+  lastSignInAt?: string;
 }

@@ -70,6 +70,8 @@ async function parseErrorMessage(response: Response, fallback: string): Promise<
 function mapSupabaseUser(user: {
   id: string;
   email?: string;
+  created_at?: string;
+  last_sign_in_at?: string;
   user_metadata?: Record<string, unknown>;
 }): AuthUser {
   const metaName =
@@ -81,6 +83,8 @@ function mapSupabaseUser(user: {
     id: user.id,
     name: metaName || email.split('@')[0] || 'Người dùng',
     email,
+    createdAt: user.created_at,
+    lastSignInAt: user.last_sign_in_at,
   };
 }
 
@@ -94,6 +98,9 @@ function formatSupabaseError(message: string): string {
   }
   if (lower.includes('email not confirmed')) {
     return 'Email chưa được xác nhận. Vui lòng kiểm tra hộp thư hoặc tắt Confirm email trên Supabase.';
+  }
+  if (lower.includes('new password should be different')) {
+    return 'Mật khẩu mới phải khác mật khẩu hiện tại.';
   }
   if (lower.includes('rate limit')) {
     return 'Thao tác quá nhanh, vui lòng thử lại sau ít phút.';
@@ -157,6 +164,23 @@ export function isUsingSupabaseBackend(): boolean {
   return isSupabaseConfigured;
 }
 
+export function subscribeAuthChanges(
+  onUserUpdated: (user: AuthUser | null) => void
+): () => void {
+  const supabase = getSupabaseClient();
+  if (!supabase) return () => {};
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_OUT') {
+      onUserUpdated(null);
+      return;
+    }
+    if ((event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') && session?.user) {
+      onUserUpdated(mapSupabaseUser(session.user));
+    }
+  });
+  return () => data.subscription.unsubscribe();
+}
+
 export async function fetchCurrentSession(): Promise<AuthSessionResponse> {
   const supabase = getSupabaseClient();
   if (supabase) {
@@ -190,7 +214,7 @@ export async function registerAccount(payload: {
   email: string;
   password: string;
   initialData: AccountWorkspaceData;
-}): Promise<{ user: AuthUser; data: AccountWorkspaceData }> {
+}): Promise<{ user: AuthUser; data: AccountWorkspaceData; syncWarning?: string }> {
   const supabase = getSupabaseClient();
   if (supabase) {
     const { data: signUpData, error } = await supabase.auth.signUp({
@@ -212,8 +236,16 @@ export async function registerAccount(payload: {
       );
     }
     const authUser = mapSupabaseUser(signUpData.user);
-    await saveSupabaseWorkspace(authUser.id, payload.initialData);
-    return { user: authUser, data: payload.initialData };
+    let syncWarning: string | undefined;
+    try {
+      await saveSupabaseWorkspace(authUser.id, payload.initialData);
+    } catch (syncErr) {
+      syncWarning =
+        syncErr instanceof Error
+          ? syncErr.message
+          : 'Đã tạo tài khoản nhưng chưa đồng bộ được dữ liệu ban đầu.';
+    }
+    return { user: authUser, data: payload.initialData, syncWarning };
   }
 
   const response = await fetch('/api/auth/register', {
@@ -259,6 +291,86 @@ export async function loginAccount(payload: {
     throw new Error(await parseErrorMessage(response, 'Email hoặc mật khẩu không chính xác.'));
   }
   return (await response.json()) as { user: AuthUser; data: AccountWorkspaceData };
+}
+
+export async function updateAccountProfile(name: string): Promise<AuthUser> {
+  const trimmedName = name.trim().slice(0, 60);
+  if (!trimmedName) {
+    throw new Error('Tên hiển thị không được để trống.');
+  }
+
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const { data, error } = await supabase.auth.updateUser({
+      data: { name: trimmedName },
+    });
+    if (error) {
+      throw new Error(formatSupabaseError(error.message));
+    }
+    if (!data.user) {
+      throw new Error('Không thể cập nhật thông tin tài khoản.');
+    }
+    return mapSupabaseUser(data.user);
+  }
+
+  const response = await fetch('/api/auth/profile', {
+    method: 'PUT',
+    credentials: 'include',
+    headers: REQUEST_HEADERS,
+    body: JSON.stringify({ name: trimmedName }),
+  });
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response, 'Không thể cập nhật thông tin tài khoản.'));
+  }
+  const result = (await response.json()) as { user: AuthUser };
+  return result.user;
+}
+
+export async function changeAccountPassword(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<void> {
+  if (!payload.currentPassword) {
+    throw new Error('Vui lòng nhập mật khẩu hiện tại.');
+  }
+  if (payload.newPassword.length < 6 || payload.newPassword.length > 128) {
+    throw new Error('Mật khẩu mới phải dài từ 6 đến 128 ký tự.');
+  }
+
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const email = sessionData.session?.user?.email;
+    if (!email) {
+      throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+    }
+
+    const { error: verifyError } = await supabase.auth.signInWithPassword({
+      email,
+      password: payload.currentPassword,
+    });
+    if (verifyError) {
+      throw new Error('Mật khẩu hiện tại không chính xác.');
+    }
+
+    const { error: updateError } = await supabase.auth.updateUser({
+      password: payload.newPassword,
+    });
+    if (updateError) {
+      throw new Error(formatSupabaseError(updateError.message));
+    }
+    return;
+  }
+
+  const response = await fetch('/api/auth/password', {
+    method: 'PUT',
+    credentials: 'include',
+    headers: REQUEST_HEADERS,
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response, 'Không thể đổi mật khẩu lúc này.'));
+  }
 }
 
 export async function logoutAccount(): Promise<void> {

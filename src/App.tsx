@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Loader2, Search, X } from 'lucide-react';
 import { AiAssistantView } from './components/AiAssistantView';
 import { ArchiveTrashView } from './components/ArchiveTrashView';
 import { AuthModal, type AuthModalMode } from './components/AuthModal';
 import { ConfirmModal } from './components/ConfirmModal';
+import { DashboardSettingsPanel } from './components/DashboardSettingsPanel';
 import { DashboardView } from './components/DashboardView';
 import { NoteEditorView } from './components/NoteEditorView';
 import { NotesListView } from './components/NotesListView';
@@ -25,11 +26,14 @@ import type {
   ViewMode,
 } from './types/note';
 import {
+  changeAccountPassword,
   fetchCurrentSession,
   loginAccount,
   logoutAccount,
   registerAccount,
   saveAccountData,
+  subscribeAuthChanges,
+  updateAccountProfile,
 } from './utils/authClient';
 import {
   extractHashtagsFromContent,
@@ -52,6 +56,7 @@ function getNavLabel(entry: NavHistoryEntry): string {
   if (entry.section === 'archive') return 'Lưu trữ';
   if (entry.section === 'trash') return 'Thùng rác';
   if (entry.section === 'ai') return 'Trợ lý AI';
+  if (entry.section === 'settings') return 'Setting';
   return 'Chỉnh sửa ghi chú';
 }
 
@@ -101,7 +106,7 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  // Restore authenticated session on load; unauthenticated guests stay on ephemeral default data
+  // Restore authenticated session on load and keep session synced across refreshes
   useEffect(() => {
     let active = true;
     fetchCurrentSession()
@@ -123,8 +128,15 @@ export default function App() {
       .finally(() => {
         if (active) setAuthLoading(false);
       });
+
+    const unsubscribe = subscribeAuthChanges((updatedUser) => {
+      if (!active) return;
+      setAuthUser(updatedUser);
+    });
+
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
 
@@ -201,7 +213,35 @@ export default function App() {
     setRegions(res.data.regions.length > 0 ? res.data.regions : DEFAULT_CATEGORIES);
     setHashtagRules(res.data.hashtagRules);
     setHasGuestChanges(false);
-    pushToast('success', `Đăng ký thành công! Dữ liệu của ${res.user.name} sẽ được lưu tự động.`);
+    setActiveSection('dashboard');
+    setNavHistory([]);
+    setSelectedCategory('all');
+    setSelectedTag('all');
+    setEditingNoteId(null);
+    pushToast('success', `Đăng ký thành công! Đã vào tài khoản ${res.user.name}.`);
+    if (res.syncWarning) {
+      pushToast('error', res.syncWarning, 5500);
+    }
+  };
+
+  const handleUpdateProfileName = async (name: string) => {
+    const updatedUser = await updateAccountProfile(name);
+    setAuthUser(updatedUser);
+    pushToast('success', 'Đã cập nhật tên hiển thị.');
+  };
+
+  const handleChangePassword = async (payload: {
+    currentPassword: string;
+    newPassword: string;
+  }) => {
+    await changeAccountPassword(payload);
+    pushToast('success', 'Đã đổi mật khẩu thành công.');
+  };
+
+  const handleOpenSettings = () => {
+    if (activeSection === 'settings') return;
+    pushHistorySnapshot();
+    setActiveSection('settings');
   };
 
   const handleLogout = async () => {
@@ -839,6 +879,7 @@ export default function App() {
     if (activeSection === 'archive') return 'Lưu trữ';
     if (activeSection === 'trash') return 'Thùng rác';
     if (activeSection === 'ai') return 'Trợ lý AI';
+    if (activeSection === 'settings') return 'Setting';
     return editingNote ? 'Chi tiết & Chỉnh sửa ghi chú' : 'Tạo ghi chú mới';
   }, [activeSection, selectedCategory, editingNote]);
 
@@ -883,6 +924,7 @@ export default function App() {
           onCreateNote={() => handleCreateNote()}
           onOpenLogin={() => openAuthModal('login')}
           onOpenRegister={() => openAuthModal('register')}
+          onOpenSettings={handleOpenSettings}
           onLogout={handleLogout}
         />
 
@@ -915,19 +957,46 @@ export default function App() {
         </div>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          {activeSection === 'dashboard' && (
-            <DashboardView
-              notes={notes}
-              canGoBack={canGoBack}
-              backLabel={backLabel}
-              onBack={handleGoBack}
-              onNavigate={handleNavigate}
-              onOpenNote={handleOpenNote}
-              onCreateNote={() => handleCreateNote()}
-              onTogglePin={handleTogglePin}
-              onToggleFavorite={handleToggleFavorite}
-            />
-          )}
+          {authLoading ? (
+            <div className="flex min-h-[55vh] flex-col items-center justify-center gap-3 text-slate-500">
+              <Loader2 className="h-7 w-7 animate-spin text-blue-600" aria-hidden="true" />
+              <p className="text-sm font-medium">Đang tải không gian làm việc...</p>
+            </div>
+          ) : (
+            <>
+              {activeSection === 'dashboard' && (
+                <DashboardView
+                  notes={notes}
+                  canGoBack={canGoBack}
+                  backLabel={backLabel}
+                  onBack={handleGoBack}
+                  onNavigate={handleNavigate}
+                  onOpenNote={handleOpenNote}
+                  onCreateNote={() => handleCreateNote()}
+                  onTogglePin={handleTogglePin}
+                  onToggleFavorite={handleToggleFavorite}
+                />
+              )}
+
+              {activeSection === 'settings' && (
+                <DashboardSettingsPanel
+                  authUser={authUser}
+                  notes={notes}
+                  regions={allCategoryNames}
+                  hashtagRules={hashtagRules}
+                  autoRouteByHashtag={autoRouteByHashtag}
+                  canGoBack={canGoBack}
+                  backLabel={backLabel}
+                  onBack={handleGoBack}
+                  onToggleAutoRoute={setAutoRouteByHashtag}
+                  onNavigate={handleNavigate}
+                  onOpenLogin={() => openAuthModal('login')}
+                  onOpenRegister={() => openAuthModal('register')}
+                  onLogout={handleLogout}
+                  onUpdateProfileName={handleUpdateProfileName}
+                  onChangePassword={handleChangePassword}
+                />
+              )}
 
           {(activeSection === 'all' ||
             activeSection === 'pinned' ||
@@ -1069,6 +1138,8 @@ export default function App() {
               onRequestDeleteForever={(id) => setDeleteTargetId(id)}
               onRequestEmptyTrash={() => setConfirmEmptyTrash(true)}
             />
+          )}
+            </>
           )}
         </main>
       </div>

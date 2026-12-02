@@ -370,12 +370,21 @@ async function startServer() {
       return;
     }
     res.json({
-      user: { id: account.id, name: account.name, email: account.email },
+      user: {
+        id: account.id,
+        name: account.name,
+        email: account.email,
+        createdAt: account.createdAt,
+      },
       data: account.data,
     });
   });
 
   app.post('/api/auth/register', (req, res) => {
+    if (!hasValidCsrfCheck(req)) {
+      res.status(403).json({ error: 'Yêu cầu không hợp lệ.' });
+      return;
+    }
     const body = (req.body || {}) as {
       name?: unknown;
       email?: unknown;
@@ -427,12 +436,21 @@ async function startServer() {
     setSessionCookie(res, token);
 
     res.status(201).json({
-      user: { id: newAccount.id, name: newAccount.name, email: newAccount.email },
+      user: {
+        id: newAccount.id,
+        name: newAccount.name,
+        email: newAccount.email,
+        createdAt: newAccount.createdAt,
+      },
       data: newAccount.data,
     });
   });
 
   app.post('/api/auth/login', (req, res) => {
+    if (!hasValidCsrfCheck(req)) {
+      res.status(403).json({ error: 'Yêu cầu không hợp lệ.' });
+      return;
+    }
     const body = (req.body || {}) as { email?: unknown; password?: unknown };
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
@@ -453,9 +471,108 @@ async function startServer() {
     setSessionCookie(res, token);
 
     res.json({
-      user: { id: account.id, name: account.name, email: account.email },
+      user: {
+        id: account.id,
+        name: account.name,
+        email: account.email,
+        createdAt: account.createdAt,
+      },
       data: account.data,
     });
+  });
+
+  app.put('/api/auth/profile', (req, res) => {
+    if (!hasValidCsrfCheck(req)) {
+      res.status(403).json({ error: 'Yêu cầu không hợp lệ.' });
+      return;
+    }
+    const account = getAuthenticatedAccount(req);
+    if (!account) {
+      res.status(401).json({ error: 'Vui lòng đăng nhập để cập nhật thông tin.' });
+      return;
+    }
+    const body = (req.body || {}) as { name?: unknown };
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : '';
+    if (!name) {
+      res.status(400).json({ error: 'Vui lòng nhập tên hiển thị hợp lệ.' });
+      return;
+    }
+
+    const store = readAccountStore();
+    const idx = store.users.findIndex((u) => u.id === account.id);
+    if (idx === -1) {
+      res.status(401).json({ error: 'Tài khoản không tồn tại.' });
+      return;
+    }
+
+    store.users[idx] = {
+      ...store.users[idx],
+      name,
+    };
+    writeAccountStore(store);
+
+    res.json({
+      user: {
+        id: store.users[idx].id,
+        name: store.users[idx].name,
+        email: store.users[idx].email,
+        createdAt: store.users[idx].createdAt,
+      },
+    });
+  });
+
+  app.put('/api/auth/password', (req, res) => {
+    if (!hasValidCsrfCheck(req)) {
+      res.status(403).json({ error: 'Yêu cầu không hợp lệ.' });
+      return;
+    }
+    const account = getAuthenticatedAccount(req);
+    if (!account) {
+      res.status(401).json({ error: 'Vui lòng đăng nhập để đổi mật khẩu.' });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      currentPassword?: unknown;
+      newPassword?: unknown;
+    };
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    if (!currentPassword) {
+      res.status(400).json({ error: 'Vui lòng nhập mật khẩu hiện tại.' });
+      return;
+    }
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      res.status(400).json({ error: 'Mật khẩu mới phải dài từ 6 đến 128 ký tự.' });
+      return;
+    }
+
+    const store = readAccountStore();
+    const idx = store.users.findIndex((u) => u.id === account.id);
+    if (idx === -1) {
+      res.status(401).json({ error: 'Tài khoản không tồn tại.' });
+      return;
+    }
+
+    if (!verifyPassword(currentPassword, store.users[idx].salt, store.users[idx].passwordHash)) {
+      res.status(401).json({ error: 'Mật khẩu hiện tại không chính xác.' });
+      return;
+    }
+
+    const newSalt = crypto.randomBytes(16).toString('hex');
+    const newHash = hashPassword(newPassword, newSalt);
+    store.users[idx] = {
+      ...store.users[idx],
+      salt: newSalt,
+      passwordHash: newHash,
+    };
+    writeAccountStore(store);
+
+    const token = signSessionToken(account.id);
+    setSessionCookie(res, token);
+
+    res.json({ ok: true });
   });
 
   app.post('/api/auth/logout', (req, res) => {

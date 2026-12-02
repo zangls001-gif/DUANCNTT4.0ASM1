@@ -25,6 +25,7 @@ export function getSupabaseClient(): SupabaseClient | null {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
+        storageKey: 'noteflow-supabase-auth',
       },
     });
   }
