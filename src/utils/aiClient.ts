@@ -32,13 +32,26 @@ export interface SemanticMatchItem {
   reason: string;
 }
 
+function formatAiHttpError(status: number, body: Record<string, unknown>, fallbackLabel: string): string {
+  if (typeof body.error === 'string' && body.error.trim()) {
+    return body.error;
+  }
+  if (status === 404) {
+    return 'Không tìm thấy API xử lý AI (/api/ai/*) trên máy chủ hiện tại. Hãy đẩy mã nguồn mới nhất (gồm thư mục api/ và vercel.json) lên GitHub rồi cấu hình GEMINI_API_KEY và Redeploy.';
+  }
+  if (status === 502 || status === 504) {
+    return 'Máy chủ AI phản hồi quá chậm hoặc tạm gián đoạn. Vui lòng thử lại sau vài giây.';
+  }
+  return `${fallbackLabel} (mã lỗi ${status}).`;
+}
+
 export async function analyzeNoteWithAi(payload: AnalyzeNotePayload): Promise<AiAnalyzeResponse> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new Error('Thiết bị đang ngoại tuyến. Vui lòng kết nối Internet để sử dụng Trợ lý AI.');
   }
 
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 28000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 45000);
 
   let response: Response;
   try {
@@ -67,10 +80,7 @@ export async function analyzeNoteWithAi(payload: AnalyzeNotePayload): Promise<Ai
   }
 
   if (!response.ok) {
-    const serverErr = typeof body.error === 'string' && body.error.trim()
-      ? body.error
-      : `Yêu cầu AI thất bại (mã lỗi ${response.status}).`;
-    throw new Error(serverErr);
+    throw new Error(formatAiHttpError(response.status, body, 'Yêu cầu AI thất bại'));
   }
 
   return body as unknown as AiAnalyzeResponse;
@@ -85,7 +95,7 @@ export async function semanticMatchNotesWithAi(
   }
 
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 20000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 45000);
 
   let response: Response;
   try {
@@ -114,10 +124,7 @@ export async function semanticMatchNotesWithAi(
   }
 
   if (!response.ok) {
-    const serverErr = typeof body.error === 'string' && body.error.trim()
-      ? body.error
-      : `Tìm kiếm ngữ nghĩa thất bại (mã lỗi ${response.status}).`;
-    throw new Error(serverErr);
+    throw new Error(formatAiHttpError(response.status, body, 'Tìm kiếm ngữ nghĩa thất bại'));
   }
 
   return Array.isArray(body.matches) ? (body.matches as SemanticMatchItem[]) : [];
