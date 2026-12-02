@@ -1,36 +1,10 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
-export type AiAction = 'summarize' | 'smart-title' | 'categorize' | 'extract-tasks';
-
-export interface AnalyzeRequestBody {
-  action?: AiAction;
-  title?: string;
-  content?: string;
-  existingCategories?: string[];
-}
-
-export interface SemanticMatchNoteInput {
-  id: string;
-  title: string;
-  category: string;
-  tags: string[];
-  excerpt: string;
-}
-
-export interface SemanticMatchRequestBody {
-  query?: string;
-  notes?: SemanticMatchNoteInput[];
-}
-
-export interface ServiceResult {
-  status: number;
-  payload: Record<string, unknown>;
-}
-
 const PRIMARY_TIMEOUT_MS = 18000;
 const FALLBACK_TIMEOUT_MS = 15000;
 
-export function getGeminiClient(): GoogleGenAI | null {
+/** @returns {GoogleGenAI | null} */
+export function getGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
@@ -45,11 +19,18 @@ export function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
-export function isGeminiConfigured(): boolean {
+/** @returns {boolean} */
+export function isGeminiConfigured() {
   return Boolean(getGeminiClient());
 }
 
-function parseModelJson<T>(rawText: string | undefined, fallback: T): T {
+/**
+ * @template T
+ * @param {string | undefined} rawText
+ * @param {T} fallback
+ * @returns {T}
+ */
+function parseModelJson(rawText, fallback) {
   const cleaned = (rawText ?? '')
     .trim()
     .replace(/^```json\s*/i, '')
@@ -57,11 +38,15 @@ function parseModelJson<T>(rawText: string | undefined, fallback: T): T {
     .replace(/\s*```$/i, '')
     .trim();
   if (!cleaned) return fallback;
-  return JSON.parse(cleaned) as T;
+  return JSON.parse(cleaned);
 }
 
-function mapGeminiError(err: unknown): { status: number; message: string; code: string } {
-  const errObj = err && typeof err === 'object' ? (err as { status?: number; message?: string }) : {};
+/**
+ * @param {unknown} err
+ * @returns {{ status: number; message: string; code: string }}
+ */
+function mapGeminiError(err) {
+  const errObj = err && typeof err === 'object' ? /** @type {{ status?: number; message?: string }} */ (err) : {};
   const rawMessage = err instanceof Error ? err.message : String(errObj.message ?? err);
   const httpStatus = typeof errObj.status === 'number' ? errObj.status : undefined;
   console.error('[Gemini AI Error]', httpStatus ?? '', rawMessage);
@@ -117,8 +102,14 @@ function mapGeminiError(err: unknown): { status: number; message: string; code: 
   };
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
+/**
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {number} ms
+ * @returns {Promise<T>}
+ */
+function withTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error('Request timeout while waiting for Gemini AI'));
     }, ms);
@@ -134,8 +125,9 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-function shouldFallbackToLite(err: unknown): boolean {
-  const errObj = err && typeof err === 'object' ? (err as { status?: number; message?: string }) : {};
+/** @param {unknown} err */
+function shouldFallbackToLite(err) {
+  const errObj = err && typeof err === 'object' ? /** @type {{ status?: number; message?: string }} */ (err) : {};
   const status = errObj.status;
   const msg = (errObj.message ?? '').toLowerCase();
   return (
@@ -151,9 +143,12 @@ function shouldFallbackToLite(err: unknown): boolean {
   );
 }
 
-async function generateWithFallback<T>(
-  runner: (model: string, thinkingLevel: ThinkingLevel) => Promise<T>
-): Promise<T> {
+/**
+ * @template T
+ * @param {(model: string, thinkingLevel: ThinkingLevel) => Promise<T>} runner
+ * @returns {Promise<T>}
+ */
+async function generateWithFallback(runner) {
   try {
     return await withTimeout(runner('gemini-4-hydrogen', ThinkingLevel.LOW), PRIMARY_TIMEOUT_MS);
   } catch (err) {
@@ -164,8 +159,17 @@ async function generateWithFallback<T>(
   }
 }
 
-export async function semanticMatchNotesWithGemini(rawBody: unknown): Promise<ServiceResult> {
-  const body = (rawBody && typeof rawBody === 'object' ? rawBody : {}) as SemanticMatchRequestBody;
+/**
+ * @param {unknown} rawBody
+ * @returns {Promise<{ status: number; payload: Record<string, unknown> }>}
+ */
+export async function semanticMatchNotesWithGemini(rawBody) {
+  const body =
+    rawBody && typeof rawBody === 'object'
+      ? /** @type {{ query?: unknown; notes?: Array<{ id: string; title: string; category: string; tags: string[]; excerpt: string }> }} */ (
+          rawBody
+        )
+      : {};
   const query = typeof body.query === 'string' ? body.query.trim() : '';
   const rawNotes = Array.isArray(body.notes) ? body.notes.slice(0, 50) : [];
 
@@ -230,15 +234,12 @@ export async function semanticMatchNotesWithGemini(rawBody: unknown): Promise<Se
     );
 
     const validIds = new Set(rawNotes.map((n) => n.id));
-    const parsed = parseModelJson<{ matches?: Array<{ id?: string; reason?: string }> }>(
-      response.text,
-      { matches: [] }
-    );
+    const parsed = parseModelJson(response.text, /** @type {{ matches?: Array<{ id?: string; reason?: string }> }} */ ({ matches: [] }));
     const matches = Array.isArray(parsed.matches)
       ? parsed.matches
-          .filter((m): m is { id: string; reason: string } => Boolean(m?.id && validIds.has(m.id)))
+          .filter((m) => Boolean(m?.id && validIds.has(m.id)))
           .map((m) => ({
-            id: m.id,
+            id: /** @type {string} */ (m.id),
             reason:
               typeof m.reason === 'string' && m.reason.trim()
                 ? m.reason.trim()
@@ -256,13 +257,20 @@ export async function semanticMatchNotesWithGemini(rawBody: unknown): Promise<Se
   }
 }
 
-export async function analyzeNoteWithGemini(rawBody: unknown): Promise<ServiceResult> {
-  const body = (rawBody && typeof rawBody === 'object' ? rawBody : {}) as AnalyzeRequestBody;
+/**
+ * @param {unknown} rawBody
+ * @returns {Promise<{ status: number; payload: Record<string, unknown> }>}
+ */
+export async function analyzeNoteWithGemini(rawBody) {
+  const body =
+    rawBody && typeof rawBody === 'object'
+      ? /** @type {{ action?: string; title?: unknown; content?: unknown; existingCategories?: unknown }} */ (rawBody)
+      : {};
   const action = body.action;
   const title = typeof body.title === 'string' ? body.title.trim() : '';
   const content = typeof body.content === 'string' ? body.content.trim() : '';
   const existingCategories = Array.isArray(body.existingCategories)
-    ? body.existingCategories.filter((c): c is string => typeof c === 'string' && c.trim().length > 0).slice(0, 15)
+    ? body.existingCategories.filter((c) => typeof c === 'string' && c.trim().length > 0).slice(0, 15)
     : [];
 
   if (!action || !['summarize', 'smart-title', 'categorize', 'extract-tasks'].includes(action)) {
@@ -329,7 +337,7 @@ export async function analyzeNoteWithGemini(rawBody: unknown): Promise<ServiceRe
           },
         })
       );
-      const parsed = parseModelJson<{ summary?: string; keyPoints?: string[] }>(response.text, {});
+      const parsed = parseModelJson(response.text, /** @type {{ summary?: string; keyPoints?: string[] }} */ ({}));
       return {
         status: 200,
         payload: {
@@ -366,7 +374,7 @@ export async function analyzeNoteWithGemini(rawBody: unknown): Promise<ServiceRe
           },
         })
       );
-      const parsed = parseModelJson<{ titles?: string[] }>(response.text, {});
+      const parsed = parseModelJson(response.text, /** @type {{ titles?: string[] }} */ ({}));
       const titles = Array.isArray(parsed.titles) ? parsed.titles.slice(0, 3) : [];
       return {
         status: 200,
@@ -407,10 +415,10 @@ export async function analyzeNoteWithGemini(rawBody: unknown): Promise<ServiceRe
           },
         })
       );
-      const parsed = parseModelJson<{ category?: string; tags?: string[] }>(response.text, {});
+      const parsed = parseModelJson(response.text, /** @type {{ category?: string; tags?: string[] }} */ ({}));
       const tags = Array.isArray(parsed.tags)
         ? parsed.tags
-            .map((t: string) => String(t).replace(/^#/, '').trim())
+            .map((t) => String(t).replace(/^#/, '').trim())
             .filter(Boolean)
             .slice(0, 5)
         : [];
@@ -450,10 +458,10 @@ export async function analyzeNoteWithGemini(rawBody: unknown): Promise<ServiceRe
         },
       })
     );
-    const parsed = parseModelJson<{ tasks?: string[] }>(response.text, {});
+    const parsed = parseModelJson(response.text, /** @type {{ tasks?: string[] }} */ ({}));
     const tasks = Array.isArray(parsed.tasks)
       ? parsed.tasks
-          .map((t: string) => String(t).trim())
+          .map((t) => String(t).trim())
           .filter(Boolean)
           .slice(0, 12)
       : [];

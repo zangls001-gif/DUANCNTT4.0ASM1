@@ -8,7 +8,7 @@ import {
   analyzeNoteWithGemini,
   isGeminiConfigured,
   semanticMatchNotesWithGemini,
-} from './server/geminiService';
+} from './server/geminiService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

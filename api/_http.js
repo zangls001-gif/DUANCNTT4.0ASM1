@@ -1,21 +1,14 @@
-import type { IncomingMessage, ServerResponse } from 'http';
-
-export type VercelNodeRequest = IncomingMessage & {
-  body?: unknown;
-  query?: Record<string, string | string[]>;
-};
-
-export type VercelNodeResponse = ServerResponse & {
-  status?: (code: number) => VercelNodeResponse;
-  json?: (data: unknown) => void;
-};
-
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
-export function sendJson(res: VercelNodeResponse, statusCode: number, data: unknown): void {
+/**
+ * @param {any} res
+ * @param {number} statusCode
+ * @param {unknown} data
+ */
+export function sendJson(res, statusCode, data) {
   if (typeof res.status === 'function' && typeof res.json === 'function') {
     const statusRes = res.status(statusCode);
-    if (typeof statusRes.json === 'function') {
+    if (typeof statusRes?.json === 'function') {
       statusRes.json(data);
       return;
     }
@@ -25,8 +18,12 @@ export function sendJson(res: VercelNodeResponse, statusCode: number, data: unkn
   res.end(JSON.stringify(data));
 }
 
-export async function readJsonBody(req: VercelNodeRequest): Promise<unknown> {
-  if (req.body !== undefined) {
+/**
+ * @param {any} req
+ * @returns {Promise<unknown>}
+ */
+export async function readJsonBody(req) {
+  if (req?.body !== undefined) {
     if (typeof req.body === 'string') {
       const trimmed = req.body.trim();
       return trimmed ? JSON.parse(trimmed) : {};
@@ -39,11 +36,12 @@ export async function readJsonBody(req: VercelNodeRequest): Promise<unknown> {
   }
 
   return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
+    /** @type {Buffer[]} */
+    const chunks = [];
     let totalBytes = 0;
     let settled = false;
 
-    req.on('data', (chunk: Buffer | string) => {
+    req.on('data', (/** @type {Buffer | string} */ chunk) => {
       if (settled) return;
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       totalBytes += buf.length;
@@ -70,7 +68,7 @@ export async function readJsonBody(req: VercelNodeRequest): Promise<unknown> {
       }
     });
 
-    req.on('error', (err) => {
+    req.on('error', (/** @type {unknown} */ err) => {
       if (settled) return;
       settled = true;
       reject(err);
