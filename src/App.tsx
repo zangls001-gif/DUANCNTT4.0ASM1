@@ -1068,6 +1068,11 @@ export default function App() {
               defaultCategory={newNoteDefaultRegion}
               onBack={handleBackFromEditor}
               onResolveRegionFromTags={handleResolveRegionFromTags}
+              onSuggestRegionFromTags={(candidateTags) =>
+                findMatchingRegionByHashtags(candidateTags, allCategoryNames, notes, hashtagRules)
+              }
+              onAddHashtagRule={handleAddHashtagRule}
+              onCreateRegion={handleCreateRegion}
               onNotifyAutoRoute={(info) => {
                 if (info.noteId) {
                   setLastHashtagMove({
